@@ -44,6 +44,8 @@ select pg_temp.expect_error($$insert into cases (org_id, decoy_id, state_code) v
 insert into cases (id, org_id, decoy_id, state_code) values
   ('77777777-7777-7777-7777-777777777777','44444444-4444-4444-4444-444444444444','66666666-6666-6666-6666-666666666666','NM');
 select pg_temp.expect((select created_by from cases where id='77777777-7777-7777-7777-777777777777') = '00000000-0000-0000-0000-0000000000a1', 'supervisor opens case in reviewed state');
+-- step 3: operators work only cases on their team or assigned to them
+select assign_case('77777777-7777-7777-7777-777777777777', null, '00000000-0000-0000-0000-0000000000a2');
 
 -- ---- app users can't write evidence directly ----
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
