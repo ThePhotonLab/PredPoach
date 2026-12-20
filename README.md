@@ -67,6 +67,16 @@ WhatsApp exports carry no time zone, and their date order follows the phone's lo
 
 **Facts for agency review.** `case_facts(case)` returns who made first contact (computed from the messages, not tagged), then every live tag. They come in conversation order, each with the sender, time, a 280-character excerpt, the tagger's note, and the exact message id. Images show as "[media: not stored]". There is no field for an offense or statute. The agency decides which statute applies.
 
+## Two-step sign-in (MFA)
+
+`supabase/migrations/20261220000004_require_mfa.sql`, `web/src/app/mfa/`
+
+Everyone signs in with a password **and** a 6-digit code from an authenticator app (TOTP: Google Authenticator, Authy, 1Password and the like). The first time someone signs in, they scan a QR code to set it up.
+
+It's enforced in the database, not just the web app. Supabase marks a password-only session `aal1` and a session with the second factor `aal2`. `has_role()`, `is_member()` and `can_read_case()` now all require `aal2`, and every policy and function goes through them, so a stolen password alone reads nothing: no organization, membership, case, decoy or audit entry. Only the public state-rules table stays readable. The web app's proxy sends `aal1` sessions to `/mfa`.
+
+**Lost phone:** an admin removes the person's factor in the Supabase dashboard (Authentication, then the user, then MFA factors). The person then sets up a new one at their next sign-in. That reset isn't in the app's audit log yet, so record it by hand until hardening adds it.
+
 ## Pilot screen
 
 `web/` is a Next.js 16 app over steps 1 to 3. It signs people in with Supabase Auth and reads everything as the signed-in user, so row-level security decides what each role sees. The web app never holds the service-role key.
@@ -87,19 +97,19 @@ Needs Docker, Node 22+ and the Supabase CLI (`npx supabase`).
     cd web
     npm install
     cp .env.example .env.local                 # paste the API URL and anon key
-    SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
+    SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=... \
       DEMO_PASSWORD='something-long' npm run seed:demo
     npm run dev                                # http://localhost:3000
 
 The upload function accepts browser calls only from origins listed in its `ALLOWED_ORIGINS` secret (default `http://localhost:3000`).
 
-The seed creates six demo accounts (`supervisor@`, `operator1@`, `operator2@`, `liaison@`, `admin@` and `auditor@demo.test`), two teams, two decoys and two cases with mild, invented chats. It refuses to run against anything but a local URL. Signing in as each role shows the access rules at work: operator 2 can't see Team North's case, and the admin sees cases but not their messages.
+The seed creates six demo accounts (`supervisor@`, `operator1@`, `operator2@`, `liaison@`, `admin@` and `auditor@demo.test`), two teams, two decoys and two cases with mild, invented chats. It refuses to run against anything but a local URL. Each demo account sets up its authenticator app on first sign-in. The demo tags are written directly by the seed, so they have no audit entries. Signing in as each role shows the access rules at work: operator 2 can't see Team North's case, and the admin sees cases but not their messages.
 
-**Not yet in the pilot screen:** MFA enrollment (enforce it before any real use), display names for operators (assignment shows an ID prefix), and the handoff packet (step 4).
+**Not yet in the pilot screen:** display names for operators (assignment shows an ID prefix), and the handoff packet (step 4).
 
 ## Tests
 
-    tests/run.sh                                                   # SQL: 85 checks on a throwaway Postgres 16 (run as non-root)
+    tests/run.sh                                                   # SQL: 100 checks on a throwaway Postgres 16 (run as non-root)
     node --experimental-strip-types --test tests/parsers.test.ts   # parsers: 11 tests (Node 22+; also passes under `deno test`)
     cd web && npm run typecheck && npm run lint && npm run build     # web app
 
