@@ -147,7 +147,13 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
 select pg_temp.expect((select count(*) from evidence_messages) = 0, 'previous team loses access');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 select set_case_status('cccccccc-0000-0000-0000-00000000000c', 'ready_for_review', null);
-select set_case_status('cccccccc-0000-0000-0000-00000000000c', 'handed_off', null);
+-- step 4: handing off only happens by building a packet (record_handoff)
+reset role;
+set role service_role;
+select record_handoff('00000000-0000-0000-0000-0000000000b1', 'cccccccc-0000-0000-0000-00000000000c',
+  'Test County Sheriff', 'email', 'p/handoff.zip', repeat('9', 64), 2048, '{}');
+reset role;
+set role authenticated;
 select pg_temp.expect_error($$select set_case_status('cccccccc-0000-0000-0000-00000000000c', 'open', 'reopen after handoff')$$, 'reopening after handoff');
 select pg_temp.expect_error($$select set_case_status('cccccccc-0000-0000-0000-00000000000c', 'closed', '')$$, 'closing without a note');
 select set_case_status('cccccccc-0000-0000-0000-00000000000c', 'closed', 'agency accepted the case');
@@ -157,7 +163,8 @@ set request.jwt.claim.sub = '';
 -- ---- audit ----
 select pg_temp.expect(
   (select array_agg(detail->>'to' order by id) from audit_log where action = 'case.status' and target_id = 'cccccccc-0000-0000-0000-00000000000c')
-  = array['ready_for_review','open','ready_for_review','handed_off','closed'], 'every status change audited');
+  = array['ready_for_review','open','ready_for_review','closed'], 'every status change audited');
+select pg_temp.expect((select count(*) from audit_log where action = 'case.handoff' and detail->>'case_id' = 'cccccccc-0000-0000-0000-00000000000c') = 1, 'handoff audited');
 select pg_temp.expect((select count(*) from audit_log where action like 'tag.%' and org_id = '88888888-8888-8888-8888-888888888888') = 6, 'tags and retraction audited');
 select pg_temp.expect(verify_audit_chain('88888888-8888-8888-8888-888888888888') is null, 'audit chain verifies');
 \echo ALL WORKFLOW TESTS PASSED

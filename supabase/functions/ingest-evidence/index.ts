@@ -18,35 +18,14 @@ import {
   decodeText, ExportError, parseTelegramJson, parseWhatsAppTxt, rejectReason,
   type DateOrder, type ParseResult,
 } from "../_shared/parsers.ts";
+import { http, sha256Hex } from "../_shared/http.ts";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const BUCKET = "evidence-raw";
 
-// The case desk calls this from the browser, so it needs CORS. Only origins
-// listed in ALLOWED_ORIGINS (comma-separated) get through; the local web app
-// is allowed by default.
-const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "http://localhost:3000")
-  .split(",").map((o) => o.trim()).filter(Boolean);
-
-async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 Deno.serve(async (req) => {
-  const origin = req.headers.get("Origin") ?? "";
-  const cors: Record<string, string> = ALLOWED.includes(origin)
-    ? {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Vary": "Origin",
-    }
-    : {};
-  // per request, so concurrent requests never share CORS headers
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), { status, headers: { ...cors, "content-type": "application/json" } });
-  if (req.method === "OPTIONS") return new Response(null, { status: origin && cors["Access-Control-Allow-Origin"] ? 204 : 403, headers: cors });
+  const { json, preflight } = http(req);
+  if (req.method === "OPTIONS") return preflight();
   if (req.method !== "POST") return json(405, { error: "POST only" });
 
   const url = Deno.env.get("SUPABASE_URL")!;

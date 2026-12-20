@@ -4,12 +4,12 @@ import { useActionState, useState } from "react";
 import { setStatus, type ActionResult } from "../actions";
 import type { Role } from "@/lib/labels";
 
-// Shows only the moves this role can make from this status. The database
+// Shows only the moves this role can make from this status. Handing off
+// isn't here: it happens by building the packet (HandoffPanel). The database
 // enforces the same table (set_case_status), so this is convenience, not security.
 const MOVES: Array<{ from: string; to: string; label: string; roles: Role[]; note: boolean; primary?: boolean }> = [
   { from: "open", to: "ready_for_review", label: "Send for review", roles: ["operator", "supervisor"], note: false, primary: true },
   { from: "ready_for_review", to: "open", label: "Send back", roles: ["supervisor"], note: true },
-  { from: "ready_for_review", to: "handed_off", label: "Approve and hand off", roles: ["supervisor"], note: false, primary: true },
   { from: "open", to: "closed", label: "Close", roles: ["supervisor"], note: true },
   { from: "ready_for_review", to: "closed", label: "Close", roles: ["supervisor"], note: true },
   { from: "handed_off", to: "closed", label: "Close", roles: ["supervisor"], note: true },
