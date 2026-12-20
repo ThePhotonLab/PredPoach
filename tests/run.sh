@@ -10,4 +10,4 @@ trap '"$PGBIN/pg_ctl" -D "$TMP/data" stop -m immediate >/dev/null 2>&1 || true; 
 PSQL=(psql -h "$TMP" -U postgres -d postgres -v ON_ERROR_STOP=1 -q)
 "${PSQL[@]}" -f "$ROOT/tests/supabase_stub.sql"
 for f in "$ROOT"/supabase/migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
-"${PSQL[@]}" -f "$ROOT/tests/rls_test.sql"
+for t in "$ROOT"/tests/*_test.sql; do "${PSQL[@]}" -f "$t"; done
