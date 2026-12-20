@@ -8,6 +8,7 @@ import UploadEvidence from "./UploadEvidence";
 import RevealIdentifiers from "./RevealIdentifiers";
 import EvidenceFiles, { type EvidenceFile } from "./EvidenceFiles";
 import AssignCase from "./AssignCase";
+import HandoffPanel, { type HandoffRow } from "./HandoffPanel";
 
 interface Fact {
   fact: string;
@@ -54,6 +55,12 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const isSup = s.role === "supervisor";
   const canWork = c.status === "open" && (isSup || s.role === "operator");
   const canSeeIdentifiers = isSup || s.role === "liaison";
+  const canSeeHandoffs = isSup || s.role === "liaison" || s.role === "auditor";
+  const handoffs = canSeeHandoffs
+    ? ((await supabase.from("handoffs")
+        .select("id, agency_name, delivery_method, packet_sha256, packet_size, created_at")
+        .eq("case_id", id).order("created_at", { ascending: false })).data ?? []) as HandoffRow[]
+    : [];
 
   let operators: { id: string; label: string }[] = [];
   let teams: { id: string; label: string }[] = [];
@@ -111,6 +118,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
             <p className="small muted">Facts only. The agency decides which statute applies.</p>
           </div>
 
+          {canSeeHandoffs && (
+            <HandoffPanel caseId={id} canBuild={isSup && c.status === "ready_for_review"} handoffs={handoffs} />
+          )}
           <EvidenceFiles caseId={id} files={(files.data ?? []) as EvidenceFile[]} />
           {canSeeIdentifiers && <RevealIdentifiers decoyId={c.decoy_id} />}
           {isSup && <AssignCase caseId={id} teams={teams} operators={operators} teamId={c.team_id} assignedTo={c.assigned_to} />}
