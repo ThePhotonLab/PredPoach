@@ -48,14 +48,33 @@ WhatsApp exports carry no time zone, and their date order follows the phone's lo
 - RFC 3161 timestamps come in a later step, in their own table, because evidence rows can never be updated.
 - The Edge Function has been type-checked and linted with Deno 2.9. It hasn't run against a live Supabase project yet.
 
+## Step 3: case workflow and facts panel
+
+`supabase/migrations/20261220000003_case_workflow.sql`
+
+**Who sees a case.** Supervisors, the liaison and auditors see every case in the org. Admins see that a case exists, but not its messages. Operators see only cases on their team or assigned to them, and they can upload to and tag only those cases. Reassigning a case moves that access with it.
+
+**Status steps.** Every change goes through `set_case_status()` and is audited:
+
+| From | To | Who | Note required |
+|---|---|---|---|
+| open | ready_for_review | operator or supervisor working the case | no |
+| ready_for_review | open | supervisor (sent back) | yes |
+| ready_for_review | handed_off | supervisor | no (step 4 will require the packet) |
+| open, ready_for_review, handed_off | closed | supervisor | yes |
+
+**Tags.** `tag_message(message, kind, note)` records a fact on one message: `age_stated`, `meeting_proposed`, `app_switch_requested`, `deletion_requested`, `image_requested` or `image_sent`. Tags change only while the case is open. They are never edited or deleted: `retract_tag(tag, reason)` takes one out of the panel but keeps it on record, and the fact can be tagged again afterward.
+
+**Facts for agency review.** `case_facts(case)` returns who made first contact (computed from the messages, not tagged), then every live tag. They come in conversation order, each with the sender, time, a 280-character excerpt, the tagger's note, and the exact message id. Images show as "[media: not stored]". There is no field for an offense or statute. The agency decides which statute applies.
+
 ## Tests
 
-    tests/run.sh                                                   # SQL: 43 checks on a throwaway Postgres 16 (run as non-root)
+    tests/run.sh                                                   # SQL: 85 checks on a throwaway Postgres 16 (run as non-root)
     node --experimental-strip-types --test tests/parsers.test.ts   # parsers: 10 tests (Node 22+; also passes under `deno test`)
 
 The SQL tests use a small Supabase stand-in (`tests/supabase_stub.sql`).
 
 ## Next
 
-- Step 3: case workflow, message tags, the "Facts for agency review" panel
+- A working screen (Next.js) over steps 1 to 3, so the pilot decoys can try it with fake data
 - Step 4: handoff packet (PDF summary, original exports, hash manifest, chain verification report)
