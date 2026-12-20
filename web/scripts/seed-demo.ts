@@ -2,7 +2,7 @@
 //
 //   cd web
 //   SUPABASE_URL=http://127.0.0.1:54321 \
-//   SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
+//   SUPABASE_SERVICE_ROLE_KEY=... \
 //   DEMO_PASSWORD='pick-something-long' \
 //   npm run seed:demo
 //
@@ -11,15 +11,14 @@
 // ever marked as reviewed. Refuses to run against a non-local URL.
 
 import { createHash } from "node:crypto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { parseTelegramJson, parseWhatsAppTxt, type ParseResult } from "../../supabase/functions/_shared/parsers.ts";
 
 const url = process.env.SUPABASE_URL ?? "";
-const anonKey = process.env.SUPABASE_ANON_KEY ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const password = process.env.DEMO_PASSWORD ?? "";
 
-if (!url || !anonKey || !serviceKey) throw new Error("set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY");
+if (!url || !serviceKey) throw new Error("set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
 if (password.length < 12) throw new Error("set DEMO_PASSWORD to at least 12 characters");
 const host = new URL(url).hostname;
 if (!["127.0.0.1", "localhost"].includes(host)) {
@@ -37,13 +36,6 @@ async function user(email: string): Promise<string> {
   const r = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (r.error) throw new Error(`create ${email}: ${r.error.message} (run \`supabase db reset\` first for a clean stack)`);
   return r.data.user.id;
-}
-
-async function signedIn(email: string): Promise<SupabaseClient> {
-  const c = createClient(url, anonKey, { auth: { persistSession: false } });
-  const r = await c.auth.signInWithPassword({ email, password });
-  if (r.error) throw new Error(`sign in ${email}: ${r.error.message}`);
-  return c;
 }
 
 async function addEvidence(opts: {
@@ -125,18 +117,22 @@ const whatsappText = [
 const waParsed = parseWhatsAppTxt(whatsappText, "Decoy 12", "MDY", "America/Phoenix");
 await addEvidence({ orgId: org.id, caseId: c2.id, actor: ids.op2, kind: "whatsapp_txt", name: "WhatsApp Chat with Demo.txt", text: whatsappText, decoy: "Decoy 12", parsed: waParsed });
 
-// ---- tags, made as operator 1 so they're credited and audited properly ----
-const op1 = await signedIn("operator1@demo.test");
-const msgs = must(await op1.from("evidence_messages").select("id, idx").eq("case_id", c1.id).order("idx"), "messages") as { id: number; idx: number }[];
+// ---- tags ----
+// Sign-in now needs a second factor, which a script can't complete for a
+// person, so the demo tags are written directly with the service role and
+// credited to operator 1. Unlike tags made in the app, these have no audit
+// log entries. Demo data only.
+const msgs = must(await admin.from("evidence_messages").select("id, idx").eq("case_id", c1.id).order("idx"), "messages") as { id: number; idx: number }[];
 const at = (i: number) => msgs.find((m) => m.idx === i)!.id;
-for (const [i, kind, note] of [
+must(await admin.from("message_tags").insert([
   [1, "age_stated", ""], [2, "app_switch_requested", "asks to move to Snapchat"],
   [4, "image_sent", ""], [5, "meeting_proposed", "Saturday, the mall"], [6, "deletion_requested", ""],
-] as const) {
-  must(await op1.rpc("tag_message", { p_message: at(i), p_kind: kind, p_note: note }), `tag ${kind}`);
-}
+].map(([i, kind, note]) => ({
+  org_id: org.id, case_id: c1.id, message_id: at(i as number), kind, note, tagged_by: ids.op1,
+}))), "tags");
 
 console.log(`Seeded "Demo Org (fake data)": 6 users, 2 teams, 2 decoys, 2 cases.
-Sign in at the web app with any of these and your DEMO_PASSWORD:
+Sign in at the web app with any of these and your DEMO_PASSWORD.
+Each account sets up its authenticator app on first sign-in:
   supervisor@demo.test   operator1@demo.test (Team North)   operator2@demo.test (Team South)
   liaison@demo.test      admin@demo.test                     auditor@demo.test`);

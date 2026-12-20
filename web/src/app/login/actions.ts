@@ -11,7 +11,7 @@ export async function signIn(_prev: string | null, form: FormData): Promise<stri
   });
   // Same message for every failure so the form doesn't reveal which accounts exist.
   if (error) return "Sign-in failed. Check your email and password.";
-  redirect("/cases");
+  redirect("/mfa"); // password alone is never enough; the proxy sends aal2 sessions on to /cases
 }
 
 export async function signOut() {

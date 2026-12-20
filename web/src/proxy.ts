@@ -22,13 +22,19 @@ export async function proxy(request: NextRequest) {
 
   // getUser() checks the token with Supabase Auth; don't trust the cookie alone.
   const { data } = await supabase.auth.getUser();
-  const isLogin = request.nextUrl.pathname.startsWith("/login");
-  if (!data.user && !isLogin) {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-  if (data.user && isLogin) {
-    return NextResponse.redirect(new URL("/cases", request.url));
-  }
+  const path = request.nextUrl.pathname;
+  const isLogin = path.startsWith("/login");
+  const isMfa = path.startsWith("/mfa");
+  const go = (to: string) => NextResponse.redirect(new URL(to, request.url));
+
+  if (!data.user) return isLogin ? response : go("/login");
+
+  // Signed in with a password only (aal1) means: finish the second factor
+  // first. The database refuses aal1 sessions anyway; this just routes them.
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const fullySignedIn = aal?.currentLevel === "aal2";
+  if (!fullySignedIn) return isMfa ? response : go("/mfa");
+  if (isLogin || isMfa) return go("/cases");
   return response;
 }
 
