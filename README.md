@@ -3,7 +3,7 @@
 Internal case-management and evidence tool for decoy teams that hand cases
 to ICAC task forces and local law enforcement. Not public-facing.
 
-## Step 1 (this commit): backbone
+## Step 1: backbone
 
 `supabase/migrations/20261220000001_core.sql`
 
@@ -67,14 +67,44 @@ WhatsApp exports carry no time zone, and their date order follows the phone's lo
 
 **Facts for agency review.** `case_facts(case)` returns who made first contact (computed from the messages, not tagged), then every live tag. They come in conversation order, each with the sender, time, a 280-character excerpt, the tagger's note, and the exact message id. Images show as "[media: not stored]". There is no field for an offense or statute. The agency decides which statute applies.
 
+## Pilot screen
+
+`web/` is a Next.js 16 app over steps 1 to 3. It signs people in with Supabase Auth and reads everything as the signed-in user, so row-level security decides what each role sees. The web app never holds the service-role key.
+
+- **Cases:** status counts, the cases you're allowed to see, and an "Open a case" form for supervisors that only lists states cleared for team-run decoys.
+- **Case view:** a read-only chat log (decoy on the right, media shown only as "not stored"), tagging and retracting on each message, the Facts for agency review panel with links to each message, the status buttons your role allows, evidence files with their SHA-256 and a "Verify evidence chain" button, the identifier reveal for supervisors and the liaison (reason required, logged), and assignment for supervisors.
+- **Add evidence:** upload a Telegram JSON or WhatsApp text export and preview it first. The preview shows who's in the chat so you can pick the decoy, and the first messages so you can check the dates. Nothing is stored until "Store as evidence."
+
+### Run it locally with fake data
+
+Needs Docker, Node 22+ and the Supabase CLI (`npx supabase`).
+
+    npx supabase start                         # local Postgres, Auth, Storage, Edge Functions
+    npx supabase db reset                      # applies the migrations and supabase/seed.sql (demo state "ZZ")
+    npx supabase functions serve               # in its own terminal
+    npx supabase status                        # shows the API URL, anon key and service-role key
+
+    cd web
+    npm install
+    cp .env.example .env.local                 # paste the API URL and anon key
+    SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... \
+      DEMO_PASSWORD='something-long' npm run seed:demo
+    npm run dev                                # http://localhost:3000
+
+The upload function accepts browser calls only from origins listed in its `ALLOWED_ORIGINS` secret (default `http://localhost:3000`).
+
+The seed creates six demo accounts (`supervisor@`, `operator1@`, `operator2@`, `liaison@`, `admin@` and `auditor@demo.test`), two teams, two decoys and two cases with mild, invented chats. It refuses to run against anything but a local URL. Signing in as each role shows the access rules at work: operator 2 can't see Team North's case, and the admin sees cases but not their messages.
+
+**Not yet in the pilot screen:** MFA enrollment (enforce it before any real use), display names for operators (assignment shows an ID prefix), and the handoff packet (step 4).
+
 ## Tests
 
     tests/run.sh                                                   # SQL: 85 checks on a throwaway Postgres 16 (run as non-root)
-    node --experimental-strip-types --test tests/parsers.test.ts   # parsers: 10 tests (Node 22+; also passes under `deno test`)
+    node --experimental-strip-types --test tests/parsers.test.ts   # parsers: 11 tests (Node 22+; also passes under `deno test`)
+    cd web && npm run typecheck && npm run lint && npm run build     # web app
 
 The SQL tests use a small Supabase stand-in (`tests/supabase_stub.sql`).
 
 ## Next
 
-- A working screen (Next.js) over steps 1 to 3, so the pilot decoys can try it with fake data
 - Step 4: handoff packet (PDF summary, original exports, hash manifest, chain verification report)

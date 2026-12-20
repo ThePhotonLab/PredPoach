@@ -22,8 +22,11 @@ import {
 const MAX_BYTES = 25 * 1024 * 1024;
 const BUCKET = "evidence-raw";
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+// The case desk calls this from the browser, so it needs CORS. Only origins
+// listed in ALLOWED_ORIGINS (comma-separated) get through; the local web app
+// is allowed by default.
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "http://localhost:3000")
+  .split(",").map((o) => o.trim()).filter(Boolean);
 
 async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -31,6 +34,19 @@ async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  const cors: Record<string, string> = ALLOWED.includes(origin)
+    ? {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Vary": "Origin",
+    }
+    : {};
+  // per request, so concurrent requests never share CORS headers
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, "content-type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: origin && cors["Access-Control-Allow-Origin"] ? 204 : 403, headers: cors });
   if (req.method !== "POST") return json(405, { error: "POST only" });
 
   const url = Deno.env.get("SUPABASE_URL")!;
@@ -72,15 +88,15 @@ Deno.serve(async (req) => {
   try {
     const text = decodeText(bytes);
     if (kind === "telegram_json") {
-      parsed = parseTelegramJson(text, decoySender);
+      // Preview doesn't need the decoy yet: it's how the operator picks one.
+      parsed = parseTelegramJson(text, decoySender, !preview);
     } else {
       const order = String(form.get("date_order") ?? "") as DateOrder;
       if (order !== "MDY" && order !== "DMY") return json(400, { error: "date_order must be MDY or DMY" });
-      parsed = parseWhatsAppTxt(text, decoySender, order, String(form.get("time_zone") ?? ""));
+      parsed = parseWhatsAppTxt(text, decoySender, order, String(form.get("time_zone") ?? ""), !preview);
     }
   } catch (e) {
     if (e instanceof ExportError) {
-      // In preview, a missing/unknown decoy is expected: hand back who's in the chat.
       return json(422, { error: e.message, sha256 });
     }
     throw e;

@@ -123,3 +123,8 @@ test("whatsapp: refuses non-exports, unknown decoys and bad zones", () => {
   assert.throws(() => parseWhatsAppTxt(android, "Nobody", "MDY", "UTC"), /not a sender/);
   assert.throws(() => parseWhatsAppTxt(android, "Decoy 07", "MDY", "Mars/Olympus"), /time zone/);
 });
+
+test("preview mode parses without knowing the decoy", () => {
+  assert.deepEqual(parseTelegramJson(telegram, "", false).participants, ["Decoy 07", "Other Party"]);
+  assert.equal(parseWhatsAppTxt(android, "", "MDY", "UTC", false).messages[2].sender_side, "other");
+});

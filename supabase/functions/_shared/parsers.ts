@@ -127,7 +127,7 @@ interface TgMessage {
 
 const TG_MEDIA_KEYS = ["photo", "file", "thumbnail", "media_type", "sticker_emoji", "contact_vcard"];
 
-export function parseTelegramJson(text: string, decoySender: string): ParseResult {
+export function parseTelegramJson(text: string, decoySender: string, requireDecoy = true): ParseResult {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -180,7 +180,7 @@ export function parseTelegramJson(text: string, decoySender: string): ParseResul
   }
 
   const ids = new Set(tgMessages.filter((m) => m.type !== "service").map((m) => String(m.from_id ?? "")));
-  if (!participants.has(decoySender) && !ids.has(decoySender)) {
+  if (requireDecoy && !participants.has(decoySender) && !ids.has(decoySender)) {
     throw new ExportError(`decoy "${decoySender}" is not a sender in this export`);
   }
   return { messages, participants: [...participants].sort(), mediaRefs };
@@ -212,7 +212,7 @@ const WA_MEDIA = [
 ];
 
 export function parseWhatsAppTxt(
-  text: string, decoySender: string, dateOrder: DateOrder, timeZone: string,
+  text: string, decoySender: string, dateOrder: DateOrder, timeZone: string, requireDecoy = true,
 ): ParseResult {
   assertTimeZone(timeZone);
   const lines = text.split(/\r\n|\n|\r/);
@@ -270,7 +270,7 @@ export function parseWhatsAppTxt(
   finish();
 
   if (messages.length === 0) throw new ExportError("no messages found");
-  if (!participants.has(decoySender)) {
+  if (requireDecoy && !participants.has(decoySender)) {
     throw new ExportError(`decoy "${decoySender}" is not a sender in this export`);
   }
   return { messages, participants: [...participants].sort(), mediaRefs };
